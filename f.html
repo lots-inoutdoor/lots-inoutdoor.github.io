@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>旅する車 ご予約情報の入力</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#2F5D46">
+<meta name="referrer" content="no-referrer">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #F3F4EF; color: #1D2621; font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif; font-size: 16px; line-height: 1.6; }
+  header { background: #2F5D46; color: #fff; padding: 14px 16px; }
+  header .t1 { font-size: 13px; opacity: .85; }
+  header .t2 { font-size: 19px; font-weight: bold; }
+  main { max-width: 560px; margin: 0 auto; padding: 14px 14px 40px; }
+  .card { background: #fff; border-radius: 10px; padding: 14px; margin-bottom: 14px; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+  .bk { font-size: 15px; }
+  .bk b { display: inline-block; min-width: 6.5em; color: #2F5D46; }
+  h2 { font-size: 16px; margin: 0 0 8px; color: #2F5D46; }
+  label { display: block; margin: 12px 0 4px; font-weight: bold; font-size: 15px; }
+  label .req { color: #C0392B; font-size: 12px; margin-left: 4px; }
+  label .hint { font-weight: normal; color: #666; font-size: 12px; }
+  input[type=text], input[type=email], input[type=tel] { width: 100%; padding: 11px 10px; font-size: 16px; border: 1px solid #C9CEC6; border-radius: 6px; background: #fff; }
+  input:focus { outline: 2px solid #8FB8A0; border-color: #2F5D46; }
+  .plate { display: grid; grid-template-columns: 1.3fr 1fr .8fr 1.2fr; gap: 6px; }
+  .plate input { text-align: center; }
+  .plate small { display: block; text-align: center; font-size: 11px; color: #666; }
+  .addr { min-height: 22px; padding: 8px 10px; margin-top: 6px; background: #F3F4EF; border-radius: 6px; font-size: 15px; }
+  .agree label { display: flex; gap: 10px; align-items: flex-start; font-weight: normal; margin: 10px 0; }
+  .agree input { width: 22px; height: 22px; flex: none; margin-top: 2px; }
+  .radio label { display: inline-flex; align-items: center; gap: 6px; font-weight: normal; margin: 6px 16px 0 0; }
+  .radio input { width: 20px; height: 20px; }
+  button.send { display: block; width: 100%; padding: 15px; margin-top: 6px; font-size: 17px; font-weight: bold; color: #fff; background: #2F5D46; border: 0; border-radius: 8px; }
+  button.send:disabled { background: #9AA59E; }
+  .err { color: #C0392B; background: #FBEAEA; padding: 10px; border-radius: 6px; margin-top: 10px; white-space: pre-wrap; display: none; }
+  .note { font-size: 13px; color: #555; }
+  .done { text-align: center; padding: 26px 14px; }
+  .done .big { font-size: 20px; font-weight: bold; color: #2F5D46; margin-bottom: 8px; }
+  footer { text-align: center; font-size: 12px; color: #777; padding: 10px; }
+</style>
+</head>
+<body>
+<header><div class="t1">旅する車 くるま旅パーク 宇津貫BASE</div><div class="t2">ご予約情報の入力</div></header>
+<main id="main"><div class="card">読み込み中…</div></main>
+<footer>旅する車</footer>
+<script>
+/*
+ * お客様入力のページ(GitHub Pages の入れ物に置く)。
+ * 電話で受けた車中泊の予約で、お客様に氏名・住所・お車の情報などを入れてもらう。
+ * リンクは予約ごとに別(#t=合言葉)。ページに出すのは日程・プラン・区画だけ。
+ * 送った内容は、スタッフが確認してから台帳に入る(Apps Script の お客様入力.gs)。
+ */
+var APP = 'https://script.google.com/macros/s/AKfycbxlpLZQIttk9kV2fuuJjprEmXTUb_rDkSFIdsBX521UdNms6yE6CbA6AJuB5sqeuSlfiw/exec';
+var TOKEN = (location.hash.match(/t=([0-9a-f]{12})/) || [])[1] || '';
+var INFO = null;
+
+function $(id) { return document.getElementById(id); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+function wd(ymd) { return '日月火水木金土'.charAt(new Date(ymd + 'T00:00:00').getDay()); }
+function ja(ymd) { var p = String(ymd).split('-'); return Number(p[1]) + '月' + Number(p[2]) + '日(' + wd(ymd) + ')'; }
+function api(res) {
+  return res.json().then(function (j) {
+    if (!j || !j.ok) throw new Error((j && j.error) || '読み込めませんでした');
+    return j.data;
+  });
+}
+function fail(msg) {
+  $('main').innerHTML = '<div class="card">' + esc(msg) + '</div>';
+}
+
+if (!TOKEN) {
+  fail('このページは、旅する車からお送りしたSMSのリンクから開いてください。');
+} else {
+  fetch(APP + '?api=kyakuGet&t=' + TOKEN).then(api).then(function (d) {
+    INFO = d;
+    render();
+  }).catch(function (e) { fail((e && e.message) || 'ページを読み込めませんでした。時間をおいて開き直してください。'); });
+}
+
+function render() {
+  var d = INFO;
+  var h = '<div class="card bk"><h2>ご予約内容</h2>' +
+    '<div><b>プラン</b>' + esc(d.plan) + (d.site ? '(区画' + esc(d.site) + ')' : '') + '</div>' +
+    '<div><b>チェックイン</b>' + esc(ja(d.start)) + ' ' + esc(d.st) + '</div>' +
+    '<div><b>チェックアウト</b>' + esc(ja(d.end)) + ' ' + esc(d.et) + '</div></div>';
+  if (d.sent) h += '<div class="card note">入力済みです。内容を直すときは、もう一度入力して送ってください(新しい内容に置き換わります)。</div>';
+  h += '<div class="card"><h2>お客様の情報</h2>' +
+    '<label>お名前(漢字)<span class="req">必須</span></label><input type="text" id="name" autocomplete="name" placeholder="例:八王子 太郎">' +
+    '<label>フリガナ<span class="req">必須</span></label><input type="text" id="kana" placeholder="例:ハチオウジ タロウ">' +
+    '<label>メールアドレス<span class="req">必須</span> <span class="hint">料金のご案内をお送りします</span></label><input type="email" id="mail" autocomplete="email" inputmode="email">' +
+    '<label>メールアドレス(確認)<span class="req">必須</span></label><input type="email" id="mail2" autocomplete="off" inputmode="email">' +
+    '<label>郵便番号<span class="req">必須</span></label><input type="tel" id="zip" autocomplete="postal-code" inputmode="numeric" placeholder="例:192-0001" oninput="zipChanged()">' +
+    '<div class="addr" id="addr">郵便番号を入れると住所が出ます</div>' +
+    '<label>番地・建物名<span class="req">必須</span></label><input type="text" id="street" autocomplete="address-line2" placeholder="例:1-2-3 ○○マンション101">' +
+    '</div>';
+  h += '<div class="card"><h2>ご利用のお車</h2>' +
+    '<label>車種<span class="req">必須</span></label><input type="text" id="car" placeholder="例:スズキ クロスビー">' +
+    '<label>登録番号(ナンバー)<span class="req">必須</span></label>' +
+    '<div class="plate"><div><input type="text" id="p1" placeholder="八王子"><small>地名</small></div>' +
+    '<div><input type="tel" id="p2" inputmode="numeric" placeholder="300"><small>分類番号</small></div>' +
+    '<div><input type="text" id="p3" placeholder="あ"><small>ひらがな</small></div>' +
+    '<div><input type="tel" id="p4" inputmode="numeric" placeholder="12-34"><small>4桁の数字</small></div></div>' +
+    '<div class="note">当日の施設の出入りに使います。</div></div>';
+  h += '<div class="card"><h2>旅する車からのご案内(メール)</h2><div class="radio">' +
+    '<label><input type="radio" name="mm" value="可" checked>受け取る</label><label><input type="radio" name="mm" value="不可">受け取らない</label></div></div>';
+  h += '<div class="card agree"><h2>注意事項<span class="req" style="font-size:12px">すべてにチェック</span></h2>' +
+    d.agree.map(function (t, i) { return '<label><input type="checkbox" id="ag' + i + '">' + esc(t) + '</label>'; }).join('') + '</div>';
+  h += '<button class="send" id="send" onclick="send()">送信する</button><div class="err" id="err"></div>' +
+    '<p class="note">ご不明な点はお電話でお問い合わせください:' + esc(d.tel) + '</p>';
+  $('main').innerHTML = h;
+}
+
+/* 郵便番号から住所(zipcloud)。読めなくても番地欄に住所全体を入れれば送れる */
+var ZIP_ADDR = '', zipTimer = null;
+function zipChanged() {
+  clearTimeout(zipTimer);
+  zipTimer = setTimeout(function () {
+    var z = $('zip').value.replace(/[０-９]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); }).replace(/\D/g, '');
+    ZIP_ADDR = '';
+    if (z.length !== 7) { $('addr').textContent = '郵便番号を入れると住所が出ます'; return; }
+    $('addr').textContent = '住所を調べています…';
+    var cb = 'zipcb' + Date.now();
+    window[cb] = function (r) {
+      var a = r && r.results && r.results[0];
+      ZIP_ADDR = a ? a.address1 + a.address2 + a.address3 : '';
+      $('addr').textContent = ZIP_ADDR || '住所が見つかりませんでした。番地・建物名の欄に、ご住所をすべて入力してください。';
+      delete window[cb];
+    };
+    var s = document.createElement('script');
+    s.src = 'https://zipcloud.ibsnet.co.jp/api/search?zipcode=' + z + '&callback=' + cb;
+    s.onerror = function () { $('addr').textContent = '住所を調べられませんでした。番地・建物名の欄に、ご住所をすべて入力してください。'; };
+    document.body.appendChild(s);
+  }, 300);
+}
+
+function send() {
+  var v = function (id) { return $(id).value.trim(); };
+  var err = $('err');
+  err.style.display = 'none';
+  var miss = [];
+  if (!v('name')) miss.push('お名前');
+  if (!v('kana')) miss.push('フリガナ');
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v('mail'))) miss.push('メールアドレス');
+  else if (v('mail') !== v('mail2')) miss.push('メールアドレス(確認)が一致していません');
+  if (v('zip').replace(/\D/g, '').length !== 7 && !ZIP_ADDR && !v('street')) miss.push('郵便番号');
+  if (!v('street')) miss.push('番地・建物名');
+  if (!v('car')) miss.push('車種');
+  if (!v('p1') || !v('p2') || !v('p3') || !v('p4')) miss.push('登録番号(4つの欄)');
+  var agree = INFO.agree.map(function (t, i) { return $('ag' + i).checked; });
+  if (miss.length) { err.textContent = '次の項目を確認してください:\n・' + miss.join('\n・'); err.style.display = 'block'; return; }
+  if (!agree.every(Boolean)) { err.textContent = '注意事項をお読みのうえ、すべてにチェックを付けてください。'; err.style.display = 'block'; return; }
+  var mm = document.querySelector('input[name=mm]:checked');
+  var body = {
+    api: 'kyakuSend', t: TOKEN,
+    name: v('name'), kana: v('kana'), mail: v('mail'), zip: v('zip'), addr: ZIP_ADDR, street: v('street'),
+    car: v('car'), plate: [v('p1'), v('p2'), v('p3'), v('p4')].join(' '),
+    mailmag: mm ? mm.value : '', agree: agree
+  };
+  $('send').disabled = true;
+  $('send').textContent = '送信しています…';
+  fetch(APP, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
+    .then(api)
+    .then(function () {
+      $('main').innerHTML = '<div class="card done"><div class="big">ご入力ありがとうございました</div>' +
+        '内容を確認のうえ、料金のご案内をメールでお送りします。<br>メールが届かないときは、お電話でお知らせください。<br><br>' + esc(INFO.tel) + '</div>';
+      window.scrollTo(0, 0);
+    })
+    .catch(function (e) {
+      $('send').disabled = false;
+      $('send').textContent = '送信する';
+      err.textContent = (e && e.message) || '送信できませんでした。時間をおいてもう一度お試しください。';
+      err.style.display = 'block';
+    });
+}
+</script>
+</body>
+</html>
