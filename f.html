@@ -38,6 +38,18 @@
   .done { text-align: center; padding: 26px 14px; }
   .done .big { font-size: 20px; font-weight: bold; color: #2F5D46; margin-bottom: 8px; }
   footer { text-align: center; font-size: 12px; color: #777; padding: 10px; }
+  .thanks { background: #E4EFE8; color: #2F5D46; font-weight: bold; text-align: center; }
+  table.price { width: 100%; border-collapse: collapse; font-size: 15px; }
+  table.price td { padding: 5px 0; border-bottom: 1px solid #ECEEE8; }
+  table.price td.y { text-align: right; white-space: nowrap; }
+  table.price tr.tot td { font-weight: bold; font-size: 17px; border-bottom: 0; padding-top: 8px; }
+  .due { margin-top: 8px; font-weight: bold; color: #C0392B; }
+  a.pay { display: block; text-align: center; padding: 15px; margin-top: 10px; font-size: 17px; font-weight: bold; color: #fff; background: #2F5D46; border-radius: 8px; text-decoration: none; }
+  .paid { margin-top: 8px; padding: 10px; background: #E4EFE8; border-radius: 6px; font-weight: bold; color: #2F5D46; text-align: center; }
+  .wait { margin-top: 8px; padding: 10px; background: #FFF6DB; border-radius: 6px; font-size: 14px; }
+  .guide { white-space: pre-wrap; word-break: break-word; font-size: 14px; line-height: 1.7; }
+  .guide a, .note a { color: #1F6F9F; word-break: break-all; }
+  button.sub { display: block; width: 100%; padding: 12px; font-size: 15px; color: #2F5D46; background: #fff; border: 1px solid #2F5D46; border-radius: 8px; }
 </style>
 </head>
 <body>
@@ -47,9 +59,11 @@
 <script>
 /*
  * お客様入力のページ(GitHub Pages の入れ物に置く)。
- * 電話で受けた車中泊の予約で、お客様に氏名・住所・お車の情報などを入れてもらう。
- * リンクは予約ごとに別(#t=合言葉)。ページに出すのは日程・プラン・区画だけ。
+ * 電話で受けた車中泊の予約で、お客様に氏名・住所などを入れてもらう(お車の車種・登録番号は 2026-12-18 から聞かない)。
+ * リンクは予約ごとに別(#t=合言葉)。ページに出すのは日程・プラン・区画(氏名・電話などは出さない)。
  * 送った内容は、スタッフが確認してから台帳に入る(Apps Script の お客様入力.gs)。
+ * 2026-12-19 から(d.page があるとき):SMS1通で完結させるため、料金(内訳)・お支払いの期日・STORESの支払いボタン・
+ * 利用案内(入力の後)も出す。メールアドレスは任意。前からある予約(d.page なし)は今までどおり(メール必須・料金はメールで案内)。
  */
 var APP = 'https://script.google.com/macros/s/AKfycbxlpLZQIttk9kV2fuuJjprEmXTUb_rDkSFIdsBX521UdNms6yE6CbA6AJuB5sqeuSlfiw/exec';
 var TOKEN = (location.hash.match(/t=([0-9a-f]{12})/) || [])[1] || '';
@@ -78,37 +92,70 @@ if (!TOKEN) {
   }).catch(function (e) { fail((e && e.message) || 'ページを読み込めませんでした。時間をおいて開き直してください。'); });
 }
 
+var EDIT = false, JUST_SENT = false;
+function yen(n) { return Number(n || 0).toLocaleString('ja-JP') + '円'; }
+/* 文の中のURLをリンクにする(文はエスケープしてから) */
+function linkify(t) {
+  return esc(t).replace(/https?:\/\/[^\s<>"]+/g, function (u) { return '<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>'; });
+}
 function render() {
-  var d = INFO;
-  var h = '<div class="card bk"><h2>ご予約内容</h2>' +
+  var d = INFO, P = d.page;
+  var h = '';
+  if (JUST_SENT) h += '<div class="card thanks">ご入力ありがとうございました</div>';
+  h += '<div class="card bk"><h2>ご予約内容</h2>' +
     '<div><b>プラン</b>' + esc(d.plan) + (d.site ? '(区画' + esc(d.site) + ')' : '') + '</div>' +
     '<div><b>チェックイン</b>' + esc(ja(d.start)) + ' ' + esc(d.st) + '</div>' +
     '<div><b>チェックアウト</b>' + esc(ja(d.end)) + ' ' + esc(d.et) + '</div></div>';
+  if (P && d.sent && !EDIT) {
+    h += payHtml(P);
+    h += '<div class="card"><h2>夜間トイレの鍵(NinjaLock)</h2><div class="note" style="font-size:14px;color:#1D2621">NinjaLockの招待は、旅する車から<b>別のSMS</b>でお届けします。下のご利用案内にあるアプリを入れて、招待を受けた<b>電話番号で</b>ご登録ください。</div></div>';
+    if (P.guide) h += '<div class="card"><h2>ご利用案内</h2><div class="guide">' + linkify(P.guide) + '</div></div>';
+    h += '<button class="sub" onclick="EDIT=true;JUST_SENT=false;render();window.scrollTo(0,0)">ご入力の内容を直す</button>';
+    h += '<p class="note">ご不明な点はお電話でお問い合わせください:<a href="tel:' + esc(String(d.tel).replace(/\D/g, '')) + '">' + esc(d.tel) + '</a></p>';
+    $('main').innerHTML = h;
+    return;
+  }
   if (d.sent) h += '<div class="card note">入力済みです。内容を直すときは、もう一度入力して送ってください(新しい内容に置き換わります)。</div>';
+  else if (P) h += '<div class="card note">ご入力いただくと、このページに<b>ご利用料金・お支払い方法・ご利用案内</b>が表示されます。</div>';
+  var mailReq = P ? '<span class="hint">(任意)</span>' : '<span class="req">必須</span> <span class="hint">料金のご案内をお送りします</span>';
   h += '<div class="card"><h2>お客様の情報</h2>' +
     '<label>お名前(漢字)<span class="req">必須</span></label><input type="text" id="name" autocomplete="name" placeholder="例:八王子 太郎">' +
     '<label>フリガナ<span class="req">必須</span></label><input type="text" id="kana" placeholder="例:ハチオウジ タロウ">' +
-    '<label>メールアドレス<span class="req">必須</span> <span class="hint">料金のご案内をお送りします</span></label><input type="email" id="mail" autocomplete="email" inputmode="email">' +
-    '<label>メールアドレス(確認)<span class="req">必須</span></label><input type="email" id="mail2" autocomplete="off" inputmode="email">' +
+    '<label>メールアドレス' + mailReq + '</label><input type="email" id="mail" autocomplete="email" inputmode="email">' +
+    '<label>メールアドレス(確認)' + (P ? '' : '<span class="req">必須</span>') + '</label><input type="email" id="mail2" autocomplete="off" inputmode="email">' +
     '<label>郵便番号<span class="req">必須</span></label><input type="tel" id="zip" autocomplete="postal-code" inputmode="numeric" placeholder="例:192-0001" oninput="zipChanged()">' +
     '<div class="addr" id="addr">郵便番号を入れると住所が出ます</div>' +
     '<label>番地・建物名<span class="req">必須</span></label><input type="text" id="street" autocomplete="address-line2" placeholder="例:1-2-3 ○○マンション101">' +
     '</div>';
-  h += '<div class="card"><h2>ご利用のお車</h2>' +
-    '<label>車種<span class="req">必須</span></label><input type="text" id="car" placeholder="例:スズキ クロスビー">' +
-    '<label>登録番号(ナンバー)<span class="req">必須</span></label>' +
-    '<div class="plate"><div><input type="text" id="p1" placeholder="八王子"><small>地名</small></div>' +
-    '<div><input type="tel" id="p2" inputmode="numeric" placeholder="300"><small>分類番号</small></div>' +
-    '<div><input type="text" id="p3" placeholder="あ"><small>ひらがな</small></div>' +
-    '<div><input type="tel" id="p4" inputmode="numeric" placeholder="12-34"><small>4桁の数字</small></div></div>' +
-    '<div class="note">当日の施設の出入りに使います。</div></div>';
   h += '<div class="card"><h2>旅する車からのご案内(メール)</h2><div class="radio">' +
     '<label><input type="radio" name="mm" value="可" checked>受け取る</label><label><input type="radio" name="mm" value="不可">受け取らない</label></div></div>';
   h += '<div class="card agree"><h2>注意事項<span class="req" style="font-size:12px">すべてにチェック</span></h2>' +
     d.agree.map(function (t, i) { return '<label><input type="checkbox" id="ag' + i + '">' + esc(t) + '</label>'; }).join('') + '</div>';
-  h += '<button class="send" id="send" onclick="send()">送信する</button><div class="err" id="err"></div>' +
-    '<p class="note">ご不明な点はお電話でお問い合わせください:' + esc(d.tel) + '</p>';
+  h += '<button class="send" id="send" onclick="send()">送信する</button><div class="err" id="err"></div>';
+  if (EDIT) h += '<button class="sub" style="margin-top:10px" onclick="EDIT=false;render();window.scrollTo(0,0)">直さずに戻る</button>';
+  h += '<p class="note">ご不明な点はお電話でお問い合わせください:' + esc(d.tel) + '</p>';
   $('main').innerHTML = h;
+}
+
+/* ご利用料金・お支払い */
+function payHtml(P) {
+  var h = '<div class="card"><h2>ご利用料金</h2><table class="price">';
+  (P.lines || []).forEach(function (l) { h += '<tr><td>' + esc(l[0]) + '</td><td class="y">' + esc(yen(l[1])) + '</td></tr>'; });
+  h += '<tr class="tot"><td>合計(税込)</td><td class="y">' + esc(yen(P.amount)) + '</td></tr></table>';
+  if (P.paid) {
+    h += '<div class="paid">お支払いを確認しました。ありがとうございます。</div>';
+  } else if (P.method === 'STORES') {
+    if (P.due) h += '<div class="due">お支払い期日:' + esc(ja(P.due)) + ' まで</div>';
+    if (/^https:\/\/\S+$/.test(P.pay || '')) {
+      h += '<a class="pay" href="' + esc(P.pay) + '" target="_blank" rel="noopener">クレジットカードでお支払い(STORES)</a>';
+    } else {
+      h += '<div class="wait">お支払いのページを準備しています。準備ができましたら、ここにお支払いのボタンが出ます。お手数ですが、少し時間をおいてSMSのリンクから開き直してください。</div>';
+    }
+    h += '<p class="note">お支払いと同時にご予約の完了となります。以降のキャンセルは、キャンセル料が発生いたします。期日までにお支払いがない場合は、ご予約が取り消しとなります。</p>';
+  } else {
+    h += '<div class="wait">お支払い方法は、店舗からご案内いたします。</div>';
+  }
+  return h + '</div>';
 }
 
 /* 郵便番号から住所(zipcloud)。読めなくても番地欄に住所全体を入れれば送れる */
@@ -141,12 +188,13 @@ function send() {
   var miss = [];
   if (!v('name')) miss.push('お名前');
   if (!v('kana')) miss.push('フリガナ');
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v('mail'))) miss.push('メールアドレス');
-  else if (v('mail') !== v('mail2')) miss.push('メールアドレス(確認)が一致していません');
+  var needMail = !INFO.page;   // ページで料金を出す予約(2026-12-19から)はメールは任意
+  if (needMail || v('mail') || v('mail2')) {
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v('mail'))) miss.push('メールアドレス');
+    else if (v('mail') !== v('mail2')) miss.push('メールアドレス(確認)が一致していません');
+  }
   if (v('zip').replace(/\D/g, '').length !== 7 && !ZIP_ADDR && !v('street')) miss.push('郵便番号');
   if (!v('street')) miss.push('番地・建物名');
-  if (!v('car')) miss.push('車種');
-  if (!v('p1') || !v('p2') || !v('p3') || !v('p4')) miss.push('登録番号(4つの欄)');
   var agree = INFO.agree.map(function (t, i) { return $('ag' + i).checked; });
   if (miss.length) { err.textContent = '次の項目を確認してください:\n・' + miss.join('\n・'); err.style.display = 'block'; return; }
   if (!agree.every(Boolean)) { err.textContent = '注意事項をお読みのうえ、すべてにチェックを付けてください。'; err.style.display = 'block'; return; }
@@ -154,7 +202,6 @@ function send() {
   var body = {
     api: 'kyakuSend', t: TOKEN,
     name: v('name'), kana: v('kana'), mail: v('mail'), zip: v('zip'), addr: ZIP_ADDR, street: v('street'),
-    car: v('car'), plate: [v('p1'), v('p2'), v('p3'), v('p4')].join(' '),
     mailmag: mm ? mm.value : '', agree: agree
   };
   $('send').disabled = true;
@@ -162,6 +209,15 @@ function send() {
   fetch(APP, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
     .then(api)
     .then(function () {
+      if (INFO.page) {
+        // 料金・お支払い・ご利用案内を出すため、読み直す
+        return fetch(APP + '?api=kyakuGet&t=' + TOKEN).then(api).then(function (d) {
+          INFO = d; EDIT = false; JUST_SENT = true; render(); window.scrollTo(0, 0);
+        }).catch(function () {
+          $('main').innerHTML = '<div class="card done"><div class="big">ご入力ありがとうございました</div>' +
+            'ご利用料金・お支払い・ご利用案内は、SMSのリンクを開き直すと表示されます。<br><br>' + esc(INFO.tel) + '</div>';
+        });
+      }
       $('main').innerHTML = '<div class="card done"><div class="big">ご入力ありがとうございました</div>' +
         '内容を確認のうえ、料金のご案内をメールでお送りします。<br>メールが届かないときは、お電話でお知らせください。<br><br>' + esc(INFO.tel) + '</div>';
       window.scrollTo(0, 0);
