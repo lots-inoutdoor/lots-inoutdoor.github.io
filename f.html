@@ -63,7 +63,7 @@
  * リンクは予約ごとに別(#t=合言葉)。ページに出すのは日程・プラン・区画(氏名・電話などは出さない)。
  * 送った内容は、スタッフが確認してから台帳に入る(Apps Script の お客様入力.gs)。
  * 2026-12-19 から(d.page があるとき):SMS1通で完結させるため、料金(内訳)・お支払いの期日・STORESの支払いボタン・
- * 利用案内(入力の後)も出す。メールアドレスは任意。前からある予約(d.page なし)は今までどおり(メール必須・料金はメールで案内)。
+ * 利用案内(入力の後)も出す。メールアドレスは必須(問い合わせ・追加の連絡用)。前からある予約(d.page なし)は今までどおり(料金はメールで案内)。
  */
 var APP = 'https://script.google.com/macros/s/AKfycbxlpLZQIttk9kV2fuuJjprEmXTUb_rDkSFIdsBX521UdNms6yE6CbA6AJuB5sqeuSlfiw/exec';
 var TOKEN = (location.hash.match(/t=([0-9a-f]{12})/) || [])[1] || '';
@@ -117,12 +117,12 @@ function render() {
   }
   if (d.sent) h += '<div class="card note">入力済みです。内容を直すときは、もう一度入力して送ってください(新しい内容に置き換わります)。</div>';
   else if (P) h += '<div class="card note">ご入力いただくと、このページに<b>ご利用料金・お支払い方法・ご利用案内</b>が表示されます。</div>';
-  var mailReq = P ? '<span class="hint">(任意)</span>' : '<span class="req">必須</span> <span class="hint">料金のご案内をお送りします</span>';
+  var mailReq = '<span class="req">必須</span> <span class="hint">' + (P ? 'お問い合わせ・ご連絡用' : '料金のご案内をお送りします') + '</span>';
   h += '<div class="card"><h2>お客様の情報</h2>' +
     '<label>お名前(漢字)<span class="req">必須</span></label><input type="text" id="name" autocomplete="name" placeholder="例:八王子 太郎">' +
     '<label>フリガナ<span class="req">必須</span></label><input type="text" id="kana" placeholder="例:ハチオウジ タロウ">' +
     '<label>メールアドレス' + mailReq + '</label><input type="email" id="mail" autocomplete="email" inputmode="email">' +
-    '<label>メールアドレス(確認)' + (P ? '' : '<span class="req">必須</span>') + '</label><input type="email" id="mail2" autocomplete="off" inputmode="email">' +
+    '<label>メールアドレス(確認)<span class="req">必須</span></label><input type="email" id="mail2" autocomplete="off" inputmode="email">' +
     '<label>郵便番号<span class="req">必須</span></label><input type="tel" id="zip" autocomplete="postal-code" inputmode="numeric" placeholder="例:192-0001" oninput="zipChanged()">' +
     '<div class="addr" id="addr">郵便番号を入れると住所が出ます</div>' +
     '<label>番地・建物名<span class="req">必須</span></label><input type="text" id="street" autocomplete="address-line2" placeholder="例:1-2-3 ○○マンション101">' +
@@ -188,11 +188,9 @@ function send() {
   var miss = [];
   if (!v('name')) miss.push('お名前');
   if (!v('kana')) miss.push('フリガナ');
-  var needMail = !INFO.page;   // ページで料金を出す予約(2026-12-19から)はメールは任意
-  if (needMail || v('mail') || v('mail2')) {
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v('mail'))) miss.push('メールアドレス');
-    else if (v('mail') !== v('mail2')) miss.push('メールアドレス(確認)が一致していません');
-  }
+  // メールは必須(問い合わせ・追加の連絡用)
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v('mail'))) miss.push('メールアドレス');
+  else if (v('mail') !== v('mail2')) miss.push('メールアドレス(確認)が一致していません');
   if (v('zip').replace(/\D/g, '').length !== 7 && !ZIP_ADDR && !v('street')) miss.push('郵便番号');
   if (!v('street')) miss.push('番地・建物名');
   var agree = INFO.agree.map(function (t, i) { return $('ag' + i).checked; });
