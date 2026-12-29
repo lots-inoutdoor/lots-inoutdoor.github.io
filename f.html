@@ -64,6 +64,8 @@
  * 送った内容は、スタッフが確認してから台帳に入る(Apps Script の お客様入力.gs)。
  * 2026-12-19 から(d.page があるとき):SMS1通で完結させるため、料金(内訳)・お支払いの期日・STORESの支払いボタン・
  * 利用案内(入力の後)も出す。メールアドレスは必須(問い合わせ・追加の連絡用)。前からある予約(d.page なし)は今までどおり(料金はメールで案内)。
+ * 2026-12-29 から(d.known):台帳にご住所があるリピーターは入力欄を出さず、注意事項への同意だけで料金・利用案内を出す。
+ * 登録内容が変わった方は「ご登録の内容を変える」から今までの入力欄で送れる。
  */
 var APP = 'https://script.google.com/macros/s/AKfycbxlpLZQIttk9kV2fuuJjprEmXTUb_rDkSFIdsBX521UdNms6yE6CbA6AJuB5sqeuSlfiw/exec';
 var TOKEN = (location.hash.match(/t=([0-9a-f]{12})/) || [])[1] || '';
@@ -106,11 +108,22 @@ function render() {
     '<div><b>プラン</b>' + esc(d.plan) + (d.site ? '(区画' + esc(d.site) + ')' : '') + '</div>' +
     '<div><b>チェックイン</b>' + esc(ja(d.start)) + ' ' + esc(d.st) + '</div>' +
     '<div><b>チェックアウト</b>' + esc(ja(d.end)) + ' ' + esc(d.et) + '</div></div>';
-  if (P && d.sent && !EDIT) {
+  // リピーター:同意だけ(2026-12-29)
+  if (P && d.known && !d.sent && !d.agreed && !EDIT) {
+    h += '<div class="card note">ご利用ありがとうございます。前回のご登録の内容でお受けしています。下の注意事項をご確認いただくと、このページに<b>ご利用料金・お支払い方法・ご利用案内</b>が表示されます。</div>';
+    h += '<div class="card agree"><h2>注意事項<span class="req" style="font-size:12px">すべてにチェック</span></h2>' +
+      d.agree.map(function (t, i) { return '<label><input type="checkbox" id="ag' + i + '">' + esc(t) + '</label>'; }).join('') + '</div>';
+    h += '<button class="send" id="send" onclick="agreeOnly()">確認しました</button><div class="err" id="err"></div>';
+    h += '<button class="sub" style="margin-top:10px" onclick="EDIT=true;render();window.scrollTo(0,0)">ご住所・メールなどが変わった方はこちら</button>';
+    h += '<p class="note">ご不明な点はお電話でお問い合わせください:' + esc(d.tel) + '</p>';
+    $('main').innerHTML = h;
+    return;
+  }
+  if (P && (d.sent || (d.known && d.agreed)) && !EDIT) {
     h += payHtml(P);
     h += '<div class="card"><h2>夜間トイレの鍵(NinjaLock)</h2><div class="note" style="font-size:14px;color:#1D2621">NinjaLockの招待は、旅する車から<b>別のSMS</b>でお届けします。下のご利用案内にあるアプリを入れて、招待を受けた<b>電話番号で</b>ご登録ください。</div></div>';
     if (P.guide) h += '<div class="card"><h2>ご利用案内</h2><div class="guide">' + linkify(P.guide) + '</div></div>';
-    h += '<button class="sub" onclick="EDIT=true;JUST_SENT=false;render();window.scrollTo(0,0)">ご入力の内容を直す</button>';
+    h += '<button class="sub" onclick="EDIT=true;JUST_SENT=false;render();window.scrollTo(0,0)">' + (d.sent ? 'ご入力の内容を直す' : 'ご住所・メールなどが変わった方はこちら') + '</button>';
     h += '<p class="note">ご不明な点はお電話でお問い合わせください:<a href="tel:' + esc(String(d.tel).replace(/\D/g, '')) + '">' + esc(d.tel) + '</a></p>';
     $('main').innerHTML = h;
     return;
@@ -181,6 +194,25 @@ function zipChanged() {
   }, 300);
 }
 
+/* リピーター:注意事項への同意だけ送る(2026-12-29) */
+function agreeOnly() {
+  var err = $('err');
+  err.style.display = 'none';
+  var agree = INFO.agree.map(function (t, i) { return $('ag' + i).checked; });
+  if (!agree.every(Boolean)) { err.textContent = '注意事項をお読みのうえ、すべてにチェックを付けてください。'; err.style.display = 'block'; return; }
+  $('send').disabled = true;
+  $('send').textContent = '送信しています…';
+  fetch(APP, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ api: 'kyakuAgree', t: TOKEN, agree: agree }) })
+    .then(api)
+    .then(function () { return fetch(APP + '?api=kyakuGet&t=' + TOKEN).then(api); })
+    .then(function (d) { INFO = d; EDIT = false; JUST_SENT = false; render(); window.scrollTo(0, 0); })
+    .catch(function (e) {
+      $('send').disabled = false;
+      $('send').textContent = '確認しました';
+      err.textContent = (e && e.message) || '送信できませんでした。時間をおいてもう一度お試しください。';
+      err.style.display = 'block';
+    });
+}
 function send() {
   var v = function (id) { return $(id).value.trim(); };
   var err = $('err');
