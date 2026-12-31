@@ -48,12 +48,15 @@
   .paid { margin-top: 8px; padding: 10px; background: #E4EFE8; border-radius: 6px; font-weight: bold; color: #2F5D46; text-align: center; }
   .wait { margin-top: 8px; padding: 10px; background: #FFF6DB; border-radius: 6px; font-size: 14px; }
   .guide { white-space: pre-wrap; word-break: break-word; font-size: 14px; line-height: 1.7; }
+  .guide h3 { font-size: 14px; margin: 12px 0 2px; }
+  .guide h3:first-child { margin-top: 0; }
+  a.mov { display: block; text-align: center; padding: 13px; margin-top: 10px; font-size: 16px; font-weight: bold; color: #2F5D46; background: #fff; border: 1px solid #2F5D46; border-radius: 8px; text-decoration: none; }
   .guide a, .note a { color: #1F6F9F; word-break: break-all; }
   button.sub { display: block; width: 100%; padding: 12px; font-size: 15px; color: #2F5D46; background: #fff; border: 1px solid #2F5D46; border-radius: 8px; }
 </style>
 </head>
 <body>
-<header><div class="t1">旅する車 くるま旅パーク 宇津貫BASE</div><div class="t2">ご予約情報の入力</div></header>
+<header><div class="t1" id="brand">旅する車 くるま旅パーク 宇津貫BASE</div><div class="t2">ご予約情報の入力</div></header>
 <main id="main"><div class="card">読み込み中…</div></main>
 <footer>旅する車</footer>
 <script>
@@ -66,6 +69,7 @@
  * 利用案内(入力の後)も出す。メールアドレスは必須(問い合わせ・追加の連絡用)。前からある予約(d.page なし)は今までどおり(料金はメールで案内)。
  * 2026-12-29 から(d.known):台帳にご住所があるリピーターは入力欄を出さず、注意事項への同意だけで料金・利用案内を出す。
  * 登録内容が変わった方は「ご登録の内容を変える」から今までの入力欄で送れる。
+ * 2026-12-31 から(d.kubun が「レンタル」):レンタルの予約にも使う。入力(か同意)の後に、料金・お支払い・使い方動画・当日のご案内を出す。
  */
 var APP = 'https://script.google.com/macros/s/AKfycbxlpLZQIttk9kV2fuuJjprEmXTUb_rDkSFIdsBX521UdNms6yE6CbA6AJuB5sqeuSlfiw/exec';
 var TOKEN = (location.hash.match(/t=([0-9a-f]{12})/) || [])[1] || '';
@@ -101,16 +105,19 @@ function linkify(t) {
   return esc(t).replace(/https?:\/\/[^\s<>"]+/g, function (u) { return '<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>'; });
 }
 function render() {
-  var d = INFO, P = d.page;
+  var d = INFO, P = d.page, R = d.kubun === 'レンタル';
+  if (R) $('brand').textContent = '旅する車 レンタルキャンピングカー';
+  var SHOWS = 'ご利用料金・お支払い方法・' + (R ? (d.movie ? '車の使い方の動画' : '当日のご案内') : 'ご利用案内');
   var h = '';
   if (JUST_SENT) h += '<div class="card thanks">ご入力ありがとうございました</div>';
   h += '<div class="card bk"><h2>ご予約内容</h2>' +
-    '<div><b>プラン</b>' + esc(d.plan) + (d.site ? '(区画' + esc(d.site) + ')' : '') + '</div>' +
-    '<div><b>チェックイン</b>' + esc(ja(d.start)) + ' ' + esc(d.st) + '</div>' +
-    '<div><b>チェックアウト</b>' + esc(ja(d.end)) + ' ' + esc(d.et) + '</div></div>';
+    '<div><b>' + (R ? '車種' : 'プラン') + '</b>' + esc(d.plan) + (d.site ? '(区画' + esc(d.site) + ')' : '') + '</div>' +
+    '<div><b>' + (R ? '貸出' : 'チェックイン') + '</b>' + esc(ja(d.start)) + ' ' + esc(d.st) + '</div>' +
+    '<div><b>' + (R ? '返却' : 'チェックアウト') + '</b>' + esc(ja(d.end)) + ' ' + esc(d.et) + '</div>' +
+    (R ? '<div><b>場所</b>' + (d.place === 'AEON' ? 'イオン八王子滝山' : '宇津貫BASE') + '</div>' : '') + '</div>';
   // リピーター:同意だけ(2026-12-29)
   if (P && d.known && !d.sent && !d.agreed && !EDIT) {
-    h += '<div class="card note">ご利用ありがとうございます。前回のご登録の内容でお受けしています。下の注意事項をご確認いただくと、このページに<b>ご利用料金・お支払い方法・ご利用案内</b>が表示されます。</div>';
+    h += '<div class="card note">ご利用ありがとうございます。前回のご登録の内容でお受けしています。下の注意事項をご確認いただくと、このページに<b>' + SHOWS + '</b>が表示されます。</div>';
     h += '<div class="card agree"><h2>注意事項<span class="req" style="font-size:12px">すべてにチェック</span></h2>' +
       d.agree.map(function (t, i) { return '<label><input type="checkbox" id="ag' + i + '">' + esc(t) + '</label>'; }).join('') + '</div>';
     h += '<button class="send" id="send" onclick="agreeOnly()">確認しました</button><div class="err" id="err"></div>';
@@ -121,7 +128,8 @@ function render() {
   }
   if (P && (d.sent || (d.known && d.agreed)) && !EDIT) {
     h += payHtml(P);
-    h += '<div class="card"><h2>夜間トイレの鍵(NinjaLock)</h2><div class="note" style="font-size:14px;color:#1D2621">NinjaLockの招待は、旅する車から<b>別のSMS</b>でお届けします。下のご利用案内にあるアプリを入れて、招待を受けた<b>電話番号で</b>ご登録ください。</div></div>';
+    if (R) h += rentHtml(d);
+    else h += '<div class="card"><h2>夜間トイレの鍵(NinjaLock)</h2><div class="note" style="font-size:14px;color:#1D2621">NinjaLockの招待は、旅する車から<b>別のSMS</b>でお届けします。下のご利用案内にあるアプリを入れて、招待を受けた<b>電話番号で</b>ご登録ください。</div></div>';
     if (P.guide) h += '<div class="card"><h2>ご利用案内</h2><div class="guide">' + linkify(P.guide) + '</div></div>';
     h += '<button class="sub" onclick="EDIT=true;JUST_SENT=false;render();window.scrollTo(0,0)">' + (d.sent ? 'ご入力の内容を直す' : 'ご住所・メールなどが変わった方はこちら') + '</button>';
     h += '<p class="note">ご不明な点はお電話でお問い合わせください:<a href="tel:' + esc(String(d.tel).replace(/\D/g, '')) + '">' + esc(d.tel) + '</a></p>';
@@ -129,7 +137,7 @@ function render() {
     return;
   }
   if (d.sent) h += '<div class="card note">入力済みです。内容を直すときは、もう一度入力して送ってください(新しい内容に置き換わります)。</div>';
-  else if (P) h += '<div class="card note">ご入力いただくと、このページに<b>ご利用料金・お支払い方法・ご利用案内</b>が表示されます。</div>';
+  else if (P) h += '<div class="card note">ご入力いただくと、このページに<b>' + SHOWS + '</b>が表示されます。</div>';
   var mailReq = '<span class="req">必須</span> <span class="hint">' + (P ? 'お問い合わせ・ご連絡用' : '料金のご案内をお送りします') + '</span>';
   h += '<div class="card"><h2>お客様の情報</h2>' +
     '<label>お名前(漢字)<span class="req">必須</span></label><input type="text" id="name" autocomplete="name" placeholder="例:八王子 太郎">' +
@@ -148,6 +156,21 @@ function render() {
   if (EDIT) h += '<button class="sub" style="margin-top:10px" onclick="EDIT=false;render();window.scrollTo(0,0)">直さずに戻る</button>';
   h += '<p class="note">ご不明な点はお電話でお問い合わせください:' + esc(d.tel) + '</p>';
   $('main').innerHTML = h;
+}
+
+/* レンタル:使い方動画(動画のある車種だけ)と当日のご案内 */
+function rentHtml(d) {
+  var h = '', v = String((d.page || {}).video || '');
+  if (/^https:\/\/\S+$/.test(v)) {
+    h += '<div class="card"><h2>車の使い方(動画)</h2><div>ご出発の前にご覧いただくと、当日のお手続きが短くなります。</div>' +
+      '<a class="mov" href="' + esc(v) + '" target="_blank" rel="noopener">▶ ' + esc(d.plan) + ' の使い方を見る</a></div>';
+  }
+  return h + '<div class="card"><h2>当日のご案内</h2><div class="guide" style="white-space:normal">' +
+    '<h3>お持ちいただくもの</h3>・運転する方全員の運転免許証' +
+    '<h3>場所</h3>' + (d.place === 'AEON' ? 'イオン八王子滝山店「Lots 旅する車」の店舗へお越しください。<br>お車の方の駐車場は、前日のメールでご案内します。' :
+      '宇津貫BASE(東京都八王子市宇津貫町1554-1)へお越しください。') +
+    '<h3>お願い</h3>・貸出のときに15分ほど、ご説明とご署名があります。<br>・車内は完全禁煙です。<br>・時間が変わるときは、必ず事前にお電話ください。<br><br>' +
+    '<a href="https://travel-camper.jp/rule/" target="_blank" rel="noopener">注意事項・保険のページを見る</a></div></div>';
 }
 
 /* ご利用料金・お支払い */
@@ -245,7 +268,7 @@ function send() {
           INFO = d; EDIT = false; JUST_SENT = true; render(); window.scrollTo(0, 0);
         }).catch(function () {
           $('main').innerHTML = '<div class="card done"><div class="big">ご入力ありがとうございました</div>' +
-            'ご利用料金・お支払い・ご利用案内は、SMSのリンクを開き直すと表示されます。<br><br>' + esc(INFO.tel) + '</div>';
+            'ご利用料金・お支払い・' + (INFO.kubun === 'レンタル' ? '当日のご案内' : 'ご利用案内') + 'は、SMSのリンクを開き直すと表示されます。<br><br>' + esc(INFO.tel) + '</div>';
         });
       }
       $('main').innerHTML = '<div class="card done"><div class="big">ご入力ありがとうございました</div>' +
